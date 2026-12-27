@@ -17,7 +17,7 @@
 #endif
 
 
- /*
+/*
  * Types defined in this file was completely copy from ngx_http_log_module,
  * if them changes in the future, please update codes here.
  */
@@ -89,16 +89,20 @@ typedef struct {
 } ngx_http_log_t;
 
 
+#if (NGX_EXT)
+typedef struct ngx_http_log_loc_conf_s {
+#else
 typedef struct {
+#endif
     ngx_array_t                *logs;       /* array of ngx_http_log_t */
 
     ngx_open_file_cache_t      *open_file_cache;
     time_t                      open_file_cache_valid;
     ngx_uint_t                  open_file_cache_min_uses;
 
-    ngx_flag_t                  escape_non_ascii;
-
-#if !(NGX_EXPR)
+#if (NGX_EXT && NGX_EXPR)
+    struct ngx_http_log_loc_conf_s  *parent;
+#else
     ngx_uint_t                  off;        /* unsigned  off:1 */
 #endif
 } ngx_http_log_loc_conf_t;
@@ -146,7 +150,7 @@ static char *ngx_http_upstream_log_set_log(ngx_conf_t *cf, ngx_command_t *cmd,
     void *conf);
 
 
-static ngx_command_t ngx_http_upstream_log_commands[] = {
+static ngx_command_t  ngx_http_upstream_log_commands[] = {
 
     { ngx_string("upstream_log"),
       NGX_HTTP_MAIN_CONF|NGX_HTTP_SRV_CONF|NGX_HTTP_LOC_CONF|NGX_HTTP_LIF_CONF
@@ -179,7 +183,7 @@ static ngx_http_module_t  ngx_http_upstream_log_module_ctx = {
 };
 
 
-ngx_module_t ngx_http_upstream_log_module = {
+ngx_module_t  ngx_http_upstream_log_module = {
     NGX_MODULE_V1,
     &ngx_http_upstream_log_module_ctx,              /* module context */
     ngx_http_upstream_log_commands,                 /* module directives */
@@ -195,7 +199,8 @@ ngx_module_t ngx_http_upstream_log_module = {
 };
 
 
-ngx_int_t ngx_http_upstream_log_handler(ngx_http_request_t *r)
+ngx_int_t
+ngx_http_upstream_log_handler(ngx_http_request_t *r)
 {
     u_char                            *line, *p;
 #if (nginx_version >= 1031003                                                \
@@ -206,13 +211,13 @@ ngx_int_t ngx_http_upstream_log_handler(ngx_http_request_t *r)
     ssize_t                            n;
     ngx_str_t                          val;
     ngx_uint_t                         i, l;
+#if (NGX_EXPR)
+    ngx_uint_t                         matched;
+#endif
     ngx_http_log_t                    *log;
     ngx_http_log_op_t                 *op;
     ngx_http_log_buf_t                *buffer;
     ngx_http_upstream_log_loc_conf_t  *ulcf;
-#if (NGX_EXPR)
-    ngx_uint_t                         matched;
-#endif
 
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
                    "http upstream log handler");
@@ -435,7 +440,8 @@ next_level:
 
 
 static ngx_int_t
-ngx_http_upstream_log_sample(ngx_http_request_t *r, ngx_http_complex_value_t *cv)
+ngx_http_upstream_log_sample(ngx_http_request_t *r,
+    ngx_http_complex_value_t *cv)
 {
     uint32_t   draw, limit;
     ngx_int_t  sample;
@@ -885,18 +891,18 @@ ngx_http_upstream_log_set_log(ngx_conf_t *cf, ngx_command_t *cmd, void *conf)
 {
     ngx_http_upstream_log_loc_conf_t *ulcf = conf;
 
-    ssize_t                                     size;
-    ngx_int_t                                   gzip;
-    ngx_uint_t                                  i, n;
-    ngx_msec_t                                  flush;
-    ngx_str_t                                  *value, name, s;
-    ngx_http_log_t                             *log;
-    ngx_syslog_peer_t                          *peer;
-    ngx_http_log_buf_t                         *buffer;
-    ngx_http_log_fmt_t                         *fmt;
-    ngx_http_log_main_conf_t                   *lmcf;
-    ngx_http_script_compile_t                   sc;
-    ngx_http_compile_complex_value_t            ccv;
+    ssize_t                           size;
+    ngx_int_t                         gzip;
+    ngx_str_t                        *value, name, s;
+    ngx_uint_t                        i, n;
+    ngx_msec_t                        flush;
+    ngx_http_log_t                   *log;
+    ngx_syslog_peer_t                *peer;
+    ngx_http_log_buf_t               *buffer;
+    ngx_http_log_fmt_t               *fmt;
+    ngx_http_log_main_conf_t         *lmcf;
+    ngx_http_script_compile_t         sc;
+    ngx_http_compile_complex_value_t  ccv;
 
     value = cf->args->elts;
 
@@ -1010,14 +1016,16 @@ process_formats:
     if (cf->args->nelts >= 3) {
         name = value[2];
 
-        if (ngx_strcmp(name.data, "combined") == 0) {
+        if (ngx_strcasecmp(name.data, (u_char *) "combined") == 0) {
             ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
-                               "upstream log can't use format \"%V\"", &name);
+                               "upstream log can not use format \"%V\"", &name);
+            return NGX_CONF_ERROR;
         }
 
     } else {
         ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
                            "upstream log format is required but not set");
+        return NGX_CONF_ERROR;
     }
 
     lmcf = ngx_http_conf_get_module_main_conf(cf, ngx_http_log_module);
@@ -1137,9 +1145,9 @@ process_formats:
 
                 if (n == (ngx_uint_t) NGX_ERROR || n > 2147483647) {
                     ngx_conf_log_error(NGX_LOG_EMERG, cf, 0,
-                                       "invalid upstream_log sample value \"%V\": "
-                                       "expected an integer between 0 and "
-                                       "2147483647", &s);
+                                       "invalid upstream_log sample value "
+                                       "\"%V\": expected an integer between "
+                                       "0 and 2147483647", &s);
                     return NGX_CONF_ERROR;
                 }
 
