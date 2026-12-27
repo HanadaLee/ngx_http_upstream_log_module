@@ -240,13 +240,14 @@ is($t->read_file('if.log'), $plain, 'if= uses standard truth values with expr');
 is($t->read_file('when-if.log'), $combined, 'when and if= must both match');
 
 for my $wrapped (0, 1) {
-	my $line = 'upstream_log %%TESTDIR%%/invalid.log combined if!=1;';
+	my $line = 'upstream_log %%TESTDIR%%/invalid.log upstream_test if!=1;';
 	$line = "when selected { $line }" if $wrapped;
 	$t->write_file_expand('nginx.conf', <<EOF);
 %%TEST_GLOBALS%%
 daemon off;
 events {}
 http {
+    log_format upstream_test '\$upstream_status';
     expr selected bool true;
     $line
 }
